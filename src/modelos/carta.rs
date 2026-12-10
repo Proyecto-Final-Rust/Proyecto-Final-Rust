@@ -1,4 +1,4 @@
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Copy)]
 pub struct Carta {
     palo: Palo,
     numero: i32
@@ -76,8 +76,8 @@ pub enum ResultadoComparacion {
 /// `GanaSegunda` si la segunda es más fuerte o `Parda` si
 /// ambas tienen la misma fuerza.
 pub fn comparar_cartas(
-    primera: Carta,
-    segunda: Carta
+    primera: &Carta,
+    segunda: &Carta
 ) -> ResultadoComparacion {
     let fuerza_primera = primera.get_fuerza();
     let fuerza_segunda = segunda.get_fuerza();
@@ -213,32 +213,32 @@ mod tests {
 
     #[test]
     fn ancho_de_espada_vence_a_ancho_de_basto() {
-        assert_eq!(comparar_cartas(ancho_espada(), ancho_basto()), ResultadoComparacion::GanaPrimera);
+        assert_eq!(comparar_cartas(&ancho_espada(), &ancho_basto()), ResultadoComparacion::GanaPrimera);
     }
     #[test]
     fn ancho_de_basto_vence_a_siete_de_espada() {
-        assert_eq!(comparar_cartas(ancho_basto(), siete_espada()), ResultadoComparacion::GanaPrimera);
+        assert_eq!(comparar_cartas(&ancho_basto(), &siete_espada()), ResultadoComparacion::GanaPrimera);
     }
     #[test]
     fn siete_de_espada_vence_a_siete_de_oro() {
-        assert_eq!(comparar_cartas(siete_espada(), siete_oro()), ResultadoComparacion::GanaPrimera);
+        assert_eq!(comparar_cartas(&siete_espada(), &siete_oro()), ResultadoComparacion::GanaPrimera);
     }
     #[test]
     fn tres_vence_a_dos() {
-        assert_eq!(comparar_cartas(tres_espada(), dos_espada()), ResultadoComparacion::GanaPrimera);
+        assert_eq!(comparar_cartas(&tres_espada(), &dos_espada()), ResultadoComparacion::GanaPrimera);
     }
 
     #[test]
     fn test_casos_de_parda() {
-        assert_eq!(comparar_cartas(tres_espada(), tres_oro()), ResultadoComparacion::Parda);
-        assert_eq!(comparar_cartas(dos_espada(), dos_oro()), ResultadoComparacion::Parda);
-        assert_eq!(comparar_cartas(uno_oro(), uno_copa()), ResultadoComparacion::Parda);
-        assert_eq!(comparar_cartas(rey_espada(), rey_basto()), ResultadoComparacion::Parda);
-        assert_eq!(comparar_cartas(caballo_espada(), caballo_basto()), ResultadoComparacion::Parda);
-        assert_eq!(comparar_cartas(sota_espada(), sota_basto()), ResultadoComparacion::Parda);
-        assert_eq!(comparar_cartas(siete_copa(), siete_basto()), ResultadoComparacion::Parda);
-        assert_eq!(comparar_cartas(seis_espada(), seis_basto()), ResultadoComparacion::Parda);
-        assert_eq!(comparar_cartas(cinco_espada(), cinco_basto()), ResultadoComparacion::Parda);
-        assert_eq!(comparar_cartas(cuatro_espada(), cuatro_basto()), ResultadoComparacion::Parda);
+        assert_eq!(comparar_cartas(&tres_espada(), &tres_oro()), ResultadoComparacion::Parda);
+        assert_eq!(comparar_cartas(&dos_espada(), &dos_oro()), ResultadoComparacion::Parda);
+        assert_eq!(comparar_cartas(&uno_oro(), &uno_copa()), ResultadoComparacion::Parda);
+        assert_eq!(comparar_cartas(&rey_espada(), &rey_basto()), ResultadoComparacion::Parda);
+        assert_eq!(comparar_cartas(&caballo_espada(), &caballo_basto()), ResultadoComparacion::Parda);
+        assert_eq!(comparar_cartas(&sota_espada(), &sota_basto()), ResultadoComparacion::Parda);
+        assert_eq!(comparar_cartas(&siete_copa(), &siete_basto()), ResultadoComparacion::Parda);
+        assert_eq!(comparar_cartas(&seis_espada(), &seis_basto()), ResultadoComparacion::Parda);
+        assert_eq!(comparar_cartas(&cinco_espada(), &cinco_basto()), ResultadoComparacion::Parda);
+        assert_eq!(comparar_cartas(&cuatro_espada(), &cuatro_basto()), ResultadoComparacion::Parda);
     }
 }
