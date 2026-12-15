@@ -7,7 +7,6 @@
 [![Tokio](https://img.shields.io/badge/Tokio-async-blue)](https://tokio.rs/)
 [![Poise](https://img.shields.io/badge/Poise-Discord%20Framework-purple)](https://poise.rs/)
 [![Serenity](https://img.shields.io/badge/Serenity-Discord%20API-green)](https://serenity.rs/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 ---
 
@@ -16,11 +15,8 @@
 - [Acerca del proyecto](#acerca-del-proyecto)
 - [Objetivos](#objetivos)
 - [Características](#características)
-- [Arquitectura de software](#arquitectura-de-software)
-- [Modelo de datos](#modelo-de-datos)
-- [Flujo de vida de una partida](#flujo-de-vida-de-una-partida)
+- [Documentación](#documentación)
 - [Stack tecnológico](#stack-tecnológico)
-- [Decisiones técnicas clave](#decisiones-técnicas-clave)
 - [Instalación](#instalación)
 - [Uso](#uso)
 - [Pruebas](#pruebas)
@@ -40,13 +36,9 @@ El bot debe ser capaz de:
 
 1. Recibir intenciones de juego de los usuarios mediante **slash commands** de Discord.
 2. Validar que cada jugada respete las reglas del turno y del estado actual de la partida.
-3. Procesar cantos (`Truco`, `Retruco`, `Vale Cuatro`, `Envido`, `Real Envido`, `Falta Envido`) y responder con aceptación, rechazo o contraoferta.
+3. Procesar cantos (`Truco`, `Retruco`, `Vale Cuatro`) y responder con aceptación, rechazo o contraoferta.
 4. Llevar el marcador y declarar al ganador de la partida.
 5. Mantener el estado de la partida **aislado de la infraestructura de red** (capa de Discord).
-
-### Principio de diseño
-
-Se aplica una **arquitectura de dominio aislado**: el motor de juego (reglas de negocio) se construye y valida de forma totalmente independiente de la librería de red y de la API de Discord. De este modo, si la plataforma de comunicación cambiara en el futuro, la lógica central del árbitro permanecería intacta.
 
 ---
 
@@ -57,10 +49,10 @@ Construir un motor de juego de Truco Argentino 1vs1 en Rust, expuesto como bot d
 
 ### Objetivos específicos
 
-- [ ] Aplicar herramientas y paradigmas avanzados de Rust (`ownership`, `borrowing`, `lifetimes`, `async/await`).
-- [ ] Proveer una arquitectura aislada que separe la lógica de reglas del juego de la capa de comunicaciones de Discord.
+- [x] Aplicar herramientas y paradigmas avanzados de Rust (`ownership`, `borrowing`, `lifetimes`, `async/await`).
+- [x] Proveer una arquitectura aislada que separe la lógica de reglas del juego de la capa de comunicaciones de Discord.
 - [ ] Garantizar concurrencia entre partidas simultáneas sin carreras de datos ni deadlocks.
-- [ ] Implementar pruebas unitarias sobre el motor de juego de forma independiente de Discord.
+- [x] Implementar pruebas unitarias sobre el motor de juego de forma independiente de Discord.
 - [x] Documentar decisiones de diseño y fundamentos técnicos.
 
 ---
@@ -71,151 +63,20 @@ Construir un motor de juego de Truco Argentino 1vs1 en Rust, expuesto como bot d
 |---|---|
 | 🎴 **Partidas 1vs1** | Dos jugadores compiten por alcanzar el puntaje objetivo (15 puntos). |
 | ⚖️ **Árbitro automático** | Valida jugadas, turnos y asignación de puntajes. |
-| 📢 **Cantos válidos** | Truco, Retruco, Vale Cuatro, Envido, Real Envido, Falta Envido. |
+| 📢 **Cantos válidos** | Truco, Retruco, Vale Cuatro. |
 | 🔒 **Mano privada** | Las cartas se envían por respuesta efímera; solo el dueño las ve. |
 | ⚡ **Concurrencia** | Varias partidas simultáneas en diferentes canales sin bloqueos. |
 | 🧱 **Dominio puro** | Las reglas del juego no dependen de Discord ni de Tokio. |
 
 ---
 
-## 🏗️ Arquitectura de software
+## 📚 Documentación
 
-> **[PENDIENTE]:** Arreglar diagrama(Fallo para graficar).
+La documentación técnica del proyecto está organizada en `docs/`:
 
-### Capas
-
-| Capa | Responsabilidad | Depende de |
-|---|---|---|
-| **Presentación** | Slash commands, respuestas públicas/efímeras, eventos de Discord | Poise, Serenity |
-| **Aplicación** | Orquestación de partidas, estado compartido (`Arc<Mutex<>>`) | Tokio |
-| **Dominio** | Reglas del Truco, validación de jugadas, cálculo de puntaje | Ninguna (lógica pura de Rust) |
-
----
-
-## 📦 Modelo de datos
-
-### Entidades principales
-
-```text
-Jugador
-  - id: UserId
-  - nombre: String
-  - puntos: u8
-  - mano: Vec<Carta>
-
-Carta
-  - palo: Palo   (Espada, Basto, Copa, Oro)
-  - numero: Numero (1..=12)
-
-Partida
-  - id: ChannelId            ← clave del repositorio (canal, no usuario)
-  - jugadores: [Jugador; 2]
-  - estado: EstadoPartida    (Esperando, EnJuego, Finalizada)
-  - turno_actual: UserId
-  - envido_cantado: bool
-  - truco_nivel: NivelTruco  (Ninguno, Truco, Retruco, ValeCuatro)
-  - puntaje: [u8; 2]
-  - ganador: Option<UserId>
-```
-
-### Relaciones
-
-- Una `Partida` tiene exactamente dos `Jugador`.
-- Cada `Jugador` tiene una `Mano` de 3 cartas.
-- El estado (`EstadoPartida`) transita según jugadas y cantos válidos.
-
-> **[PENDIENTE]:** Definir los `structs` en Rust con los traits y métodos necesarios para el desarollo.
-
----
-
-## 🔄 Flujo de vida de una partida
-
-**Red de Petri del Flujo Basico (Sin considerar las condiciones de finalizacion de la partida)**
-
-<p align="center">
-  <img src="./resources/petri1.png" alt="Diagrama de flujo basico de una partida">
-</p>
-
-**Secuencia resumida:**
-
-1. **Creación:** un usuario invoca `/truco crear` en un canal; se inicializa una `Partida` con `channel_id` como clave.
-2. **Aceptación:** el oponente invoca `/truco aceptar`; se reparten 3 cartas a cada jugador (mano enviada por mensaje efímero).
-3. **Jugadas por turno:** cada jugador juega una carta cuando es su turno; el árbitro valida pertenencia y turno.
-4. **Cantos:** en cualquier momento se puede cantar Truco/Retruco/Vale Cuatro o Envido; el oponente responde aceptar/rechazar/subir.
-5. **Liquidación de ronda:** se determina quién gana la mano según las reglas del Truco; se actualizan puntos.
-6. **Fin de partida:** se alcanza el puntaje objetivo; se declara ganador y se limpia el estado del canal.
-
-> **[PENDIENTE]:** Insertar diagrama de flujo funcional (usuario → bot) y red de Petri para el desarrollo de partidas.
-
----
-
-## 🛠️ Stack tecnológico
-
-| Herramienta / Crate | Propósito |
-|---|---|
-| [Rust](https://www.rust-lang.org/) | Lenguaje de programación |
-| [Tokio](https://tokio.rs/) | Runtime asíncrono basado en eventos |
-| [Poise](https://poise.rs/) | Framework de comandos de Discord sobre Serenity |
-| [Serenity](https://serenity.rs/) | Cliente de bajo nivel de la API de Discord |
-| [Serde](https://serde.rs/) | Serialización / deserialización |
-| [Clippy](https://rust-lang.github.io/rust-clippy/) | Linting de Rust |
-| Cargo | Gestor de paquetes, compilación y pruebas |
-
----
-
-## ❓ Decisiones técnicas clave
-
-### ¿Por qué Rust?
-Seguridad de memoria en tiempo de compilación (sin GC), concurrencia sin miedo (`fearless concurrency`) y rendimiento nativo vía LLVM.
-
-### ¿Por qué Discord como medio principal?
-API de interacciones (Slash Commands) robusta, autenticación nativa de usuarios, respuestas públicas y efímeras, y amplio ecosistema en Rust.
-
-### ¿Qué responsabilidad cumplen `#[tokio::main]`, `async fn` y `#[poise::command]`?
-
-| Elemento | Responsabilidad |
-|---|---|
-| `#[tokio::main]` | Punto de entrada que inicia el runtime de Tokio. |
-| `async fn` | Declara una función asíncrona que retorna un `Future`. |
-| `#[poise::command]` | Registra un slash command y conecta la interacción de Discord con el handler. |
-
-**Ciclo de una interacción:** usuario invoca comando → Discord envía interacción → Serenity recibe el evento → Poise dispacha al `async fn` → el handler accede al estado compartido y responde → Discord entrega la respuesta.
-
-### ¿Qué son `Arc`, `Mutex` y `RwLock`?
-- `Arc<T>`: puntero compartido con conteo atómico de referencias (propiedad compartida entre tareas).
-- `Mutex<T>`: exclusión mutua; solo una tarea accede a `T` a la vez.
-- `RwLock<T>`: múltiples lectores concurrentes o un solo escritor.
-
-### ¿Por qué el estado compartido necesita `Arc` y `Mutex`?
-El estado del bot es accesible desde múltiples tareas de Tokio concurrentes. `Arc` permite compartir la propiedad; `Mutex` garantiza que solo una tarea mute el estado a la vez, evitando carreras de datos.
-
-### ¿Por qué es incorrecto mantener un `MutexGuard` vivo durante un `.await`?
-El `MutexGuard` mantiene el bloqueo mientras está vivo. Si se hace `.await` dentro de su scope, el hilo cede el control **todavía sosteniendo el lock**, bloqueando a otras tareas y provocando deadlocks o pérdida de concurrencia.  
-**Solución:** liberar el guard antes del `.await` (bloque `{ }` o `drop(guard)`).
-
-```rust
-// ❌ Incorrecto
-let guard = estado.lock().await;
-ctx.reply("hola").await; // se mantiene el lock durante el await
-
-// ✅ Correcto
-{
-    let guard = estado.lock().await;
-    // usar datos protegidos
-} // guard se libera aquí
-ctx.reply("hola").await;
-```
-
-### ¿Por qué `/truco mano` debe usar respuesta efímera?
-Para no exponer las cartas del jugador a otros participantes del canal. Poise distingue respuestas públicas (`ephemeral: false`) de efímeras (`ephemeral: true`).
-
-### ¿Por qué la clave del repositorio de juego es el canal y no el usuario?
-Una partida ocurre en un canal específico. Dos usuarios pueden jugar en canales distintos simultáneamente, y un mismo usuario puede tener partidas activas en varios canales. Por tanto, `channel_id` es la clave correcta.
-
-### ¿Cómo se realizan las pruebas unitarias?
-- **Motor de juego:** pruebas con `#[cfg(test)]` que instancian `Partida`, aplican jugadas y verifican estados, sin red ni Discord.
-- **Integración:** flujo completo de una partida simulada con mocks del contexto de Poise.
-- **Concurrencia:** múltiples tareas ejecutando partidas simultáneas y verificando ausencia de data races.
+- [Arquitectura](./docs/arquitectura.md): principio de diseño, capas, modelo de datos, flujo de vida de la partida, concurrencia/lock, privacidad y decisiones técnicas.
+- [Matriz de cobertura conductual](./docs/matriz_de_pruebas.md): relación entre comportamientos requeridos y tests/evidencia.
+- [Dependencias](./docs/dependencias.md): dependencias declaradas, uso observado y acciones sugeridas.
 
 ---
 
@@ -252,13 +113,16 @@ El bot se controla mediante **slash commands** en Discord:
 
 | Comando | Descripción | Visibilidad |
 |---|---|---|
-| `/truco crear` | Inicia una nueva partida en el canal | Pública |
-| `/truco aceptar` | Acepta la invitación a jugar | Pública |
-| `/truco jugar <carta>` | Juega una carta en tu turno | Pública |
+| `/truco crear` | Crea una nueva partida en el canal | Pública |
+| `/truco unirse` | Se une a la partida como segundo jugador | Pública |
+| `/truco iniciar` | Inicia la partida (solo el creador) | Pública |
+| `/truco jugar carta:<1\|2\|3>` | Juega una carta por su slot en su turno | Pública |
 | `/truco mano` | Muestra tus cartas (solo tú las ves) | **Efímera** |
-| `/truco truco` | Canta Truco | Pública |
-| `/truco envido` | Canta Envido | Pública |
-| `/truco puntaje` | Muestra el marcador actual | Pública |
+| `/truco cantar tipo:<truco\|retruco\|vale_cuatro>` | Canta Truco, Retruco o Vale Cuatro | Pública |
+| `/truco responder decision:<quiero\|no_quiero>` | Responde al canto pendiente | Pública |
+| `/truco estado` | Muestra el marcador y estado público de la partida | Pública |
+| `/truco abandonar` | Abandona la partida activa | Pública |
+| `/truco cancelar` | Cancela la sala sin iniciar (solo el creador) | Pública |
 
 > **[PENDIENTE]:** Registrar los comandos en la API de Discord (`/commands` globales o de guild) al iniciar el bot.
 
@@ -291,10 +155,10 @@ cargo clippy -- -D warnings
 
 | Hito | Descripción | Estado |
 |---|---|---|
-| H0 | Documentación y presentación | - En proceso |
-| H1 | Motor de dominio (reglas, validación, puntaje) | - |
-| H2 | Adaptador Discord (Poise + Serenity) | - |
-| H3 | Pruebas unitarias e integración | - |
+| H0 | Documentación y presentación | En proceso |
+| H1 | Motor de dominio (reglas, validación, puntaje) | Implementado |
+| H2 | Adaptador Discord (Poise + Serenity) | En proceso |
+| H3 | Pruebas unitarias e integración | Implementado |
 | H4 | Integración final y despliegue del bot | - |
 
 ### Trabajos futuros
@@ -317,7 +181,7 @@ cargo clippy -- -D warnings
 
 ## 📄 Licencia
 
-Este proyecto está bajo la Licencia MIT. Ver el archivo `LICENSE` para más detalles.
+Este proyecto está bajo la Licencia GPLv3.
 
 ---
 
@@ -339,5 +203,3 @@ Este proyecto está bajo la Licencia MIT. Ver el archivo `LICENSE` para más det
 - [Serenity](https://serenity.rs/)
 
 ---
-
-> 💡 **Nota:** Este documento es un README base para GitHub. Las secciones marcadas como **[PENDIENTE]** y los datos del cronograma deberan completarse manualmente con la información específica antes de la entrega final.

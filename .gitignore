@@ -1,2 +1,15 @@
+# Build de Rust
+/target/
+
+# Secretos y entorno local
 .env
-target/
+.env.*
+!.env.example
+
+# Archivos locales / editores / sistema operativo
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
