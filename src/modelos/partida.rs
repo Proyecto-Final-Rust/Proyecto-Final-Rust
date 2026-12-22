@@ -692,6 +692,7 @@ impl Partida {
 }
 
 
+
 #[cfg(test)]
 mod tests {
     use crate::modelos::carta::Palo;
