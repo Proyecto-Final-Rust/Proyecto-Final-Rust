@@ -2,6 +2,11 @@ use poise::serenity_prelude::UserId;
 
 use crate::modelos::carta::Carta;
 
+#[derive(PartialEq, Debug)]
+pub enum ErrorJugador{
+    CantidadDeCartasInvalidas
+}
+
 #[derive(Debug, PartialEq, Clone, Copy)]
 enum SlotCarta {
     Uno,
@@ -54,9 +59,9 @@ impl Jugador {
     /// # Arguments
     ///
     /// * `cartas` - Las 3 cartas que recibirá el jugador
-    pub fn repartir_cartas(&mut self, cartas: Vec<Carta>) -> Result<(), String> {
+    pub fn repartir_cartas(&mut self, cartas: Vec<Carta>) -> Result<(), ErrorJugador> {
         if cartas.len() != 3 {
-            return Err("El jugador debe recibir exactamente 3 cartas".to_string());
+            return Err(ErrorJugador::CantidadDeCartasInvalidas);
         }
 
         let c1 = CartaEnMano { slot: SlotCarta::Uno, carta: cartas[0], fue_jugada: false };
@@ -81,7 +86,7 @@ impl Jugador {
 mod tests {
     use poise::serenity_prelude::UserId;
 
-use crate::modelos::{carta::{Carta, Palo}, jugador::Jugador};
+use crate::modelos::{carta::{Carta, Palo}, jugador::{ErrorJugador, Jugador}};
 
     #[test]
     fn crear_jugar_inicializa_puntos_en_cero() {
@@ -122,7 +127,7 @@ use crate::modelos::{carta::{Carta, Palo}, jugador::Jugador};
         let resultado = jugador.repartir_cartas(cartas);
 
         assert!(resultado.is_err());
-        assert_eq!(resultado.unwrap_err(), "El jugador debe recibir exactamente 3 cartas");
+        assert_eq!(resultado.unwrap_err(), ErrorJugador::CantidadDeCartasInvalidas);
         assert!(jugador.mano.iter().all(|c| c.is_none()));
     }
 
@@ -138,7 +143,7 @@ use crate::modelos::{carta::{Carta, Palo}, jugador::Jugador};
         let resultado = jugador.repartir_cartas(cartas);
 
         assert!(resultado.is_err());
-        assert_eq!(resultado.unwrap_err(), "El jugador debe recibir exactamente 3 cartas");
+        assert_eq!(resultado.unwrap_err(), ErrorJugador::CantidadDeCartasInvalidas);
         assert!(jugador.mano.iter().all(|c| c.is_none()));
     }
 }

@@ -1,9 +1,44 @@
 
 use poise::serenity_prelude::{ChannelId, UserId};
 
-use crate::modelos::{canto::EstadoDelCanto, carta::{Carta, ResultadoComparacion, comparar_cartas}, jugador::Jugador, mazo::Mazo, partida::ResultadoAccion::CantoRealizado};
+use crate::modelos::{canto::{ErrorCanto, EstadoDelCanto}, carta::{Carta, ResultadoComparacion, comparar_cartas}, jugador::{ErrorJugador, Jugador}, mazo::Mazo, partida::ResultadoAccion::CantoRealizado};
 use crate::modelos::{canto::Canto,canto::RespuestaJugador,canto::RespuestaCanto,canto::TipoCanto};
 
+#[derive(PartialEq, Debug)]
+pub enum ErrorPartida {
+    PartidaYaIniciada,
+    PartidaNoIniciada,
+    PartidaFinalizada,
+
+    CartasInsuficientes,
+    BazaNoCompleta,
+    CartaYaJugada,
+
+    TurnoIncorrecto,
+
+    BazaNoResuelta,
+    NoHayMasBazasDisponibles,
+
+    RespuestaDeCantoPendiente,
+    NoHayCantoPendiente,
+    PrimerCantoDebeSerTruco,
+    CantoNoPermitido,
+    NoSePuedeElevarCanto,
+
+    ErrorJugador(ErrorJugador),
+    ErrorCanto(ErrorCanto)
+}
+
+impl From<ErrorJugador> for ErrorPartida {
+    fn from(error: ErrorJugador) -> Self {
+        ErrorPartida::ErrorJugador(error)
+    }
+}
+impl From<ErrorCanto> for ErrorPartida {
+    fn from(error: ErrorCanto) -> Self {
+        ErrorPartida::ErrorCanto(error)
+    }
+}
 
 // Representa los posibles estados generales de una partida.
 #[derive(PartialEq, Debug)]
@@ -190,9 +225,9 @@ impl Partida {
 
     /// Inicia la partida.
     /// Cambia el estado de Esperando a EnJuego.
-    fn iniciar(&mut self) -> Result<(), String> {
+    fn iniciar(&mut self) -> Result<(), ErrorPartida> {
         if self.estado != EstadoPartida::Esperando {
-            return Err("La partida ya ha sido iniciada".to_string())
+            return Err(ErrorPartida::PartidaYaIniciada);
         }
 
         self.estado = EstadoPartida::EnJuego;
@@ -209,7 +244,7 @@ impl Partida {
     ///
     /// También reinicia canto a None porque cada nueva ronda
     /// comienza sin ningún canto pendiente ni apuesta anterior.
-    fn iniciar_ronda(&mut self) -> Result<(), String> {
+    fn iniciar_ronda(&mut self) -> Result<(), ErrorPartida> {
         self.nro_ronda += 1;
         self.mazo.reiniciar_y_barajar();
 
@@ -230,14 +265,14 @@ impl Partida {
 
 
     /// Reparte tres cartas a cada jugador.
-    fn repartir_cartas(&mut self) -> Result<(), String> {
+    fn repartir_cartas(&mut self) -> Result<(), ErrorPartida> {
         for jugador in &mut self.jugadores {
             let mut cartas = Vec::with_capacity(3);
 
             for _ in 0..3 {
                 let carta = self.mazo
                     .tomar_carta()
-                    .ok_or("No hay suficientes cartas en el mazo")?;
+                    .ok_or(ErrorPartida::CartasInsuficientes)?;
 
                 cartas.push(carta);
             }
@@ -260,19 +295,19 @@ impl Partida {
         &mut self,
         jugador_id: JugadorId,
         carta: Carta
-    ) -> Result<bool, String> {
+    ) -> Result<bool, ErrorPartida> {
         if self.estado != EstadoPartida::EnJuego {
-            return Err("La partida no está en juego".to_string());
+            return Err(ErrorPartida::PartidaNoIniciada);
         }
 
         if !self.es_mi_turno(jugador_id){
-            return Err("No es el turno de este jugador".to_string());
+            return Err(ErrorPartida::TurnoIncorrecto);
         }
 
         let baza = &mut self.bazas[self.baza_actual as usize];
 
         if baza[jugador_id as usize].is_some() {
-            return Err("El jugador ya jugó su carta".to_string());
+            return Err(ErrorPartida::CartaYaJugada);
         }
 
         baza[jugador_id as usize] = Some(carta);
@@ -290,11 +325,11 @@ impl Partida {
 
     /// Compara las cartas de la baza actual y determina
     /// el resultado de la baza.
-    fn determinar_ganador_baza(&mut self) -> Result<(), String> {
+    fn determinar_ganador_baza(&mut self) -> Result<(), ErrorPartida> {
         let baza = &self.bazas[self.baza_actual as usize];
 
         let (Some(carta_0), Some(carta_1)) = (&baza[0], &baza[1]) else {
-            return Err("La baza no está completa".to_string());
+            return Err(ErrorPartida::BazaNoCompleta);
         };
 
         let resultado = comparar_cartas(carta_0, carta_1);
@@ -354,13 +389,13 @@ impl Partida {
 
 
     // Avanza a la siguiente baza y determina qué jugador comienza.
-    fn avanzar_baza(&mut self) -> Result<(), String> {
+    fn avanzar_baza(&mut self) -> Result<(), ErrorPartida> {
         if self.resultados_baza[self.baza_actual as usize].is_none() {
-            return Err("Aún no se ha resuelto la baza actual".to_string());
+            return Err(ErrorPartida::BazaNoResuelta);
         }
 
         let Some(siguiente) = self.baza_actual.siguiente() else {
-            return Err("No hay mas bazas disponibles".to_string());
+            return Err(ErrorPartida::NoHayMasBazasDisponibles);
         };
 
         match self.resultados_baza[self.baza_actual as usize] {
@@ -435,7 +470,7 @@ impl Partida {
     // Distribuye los puntos y comprueba si alguien ganó la partida.
     //
     // Si la partida continúa, inicia automáticamente una nueva ronda.
-    fn procesar_fin_ronda(&mut self,ganador: JugadorId,puntos: u8) -> Result<ResultadoAccion, String> {
+    fn procesar_fin_ronda(&mut self,ganador: JugadorId,puntos: u8) -> Result<ResultadoAccion, ErrorPartida> {
         let ganador_partida = self.finalizar_ronda(ganador, puntos);
 
         if let Some(ganador) = ganador_partida {
@@ -455,7 +490,7 @@ impl Partida {
     /// Los comandos de Discord envían las acciones a esta función.
     /// Partida valida el flujo general y delega las operaciones
     /// correspondientes en las estructuras encargadas de cada responsabilidad.
-    pub fn ejecutar(&mut self,accion: AccionPartida) -> Result<ResultadoAccion, String> {
+    pub fn ejecutar(&mut self,accion: AccionPartida) -> Result<ResultadoAccion, ErrorPartida> {
 
         // Mientras haya un canto pendiente de respuesta, no se permite
         // realizar acciones normales como jugar cartas o iniciar otro canto.
@@ -471,7 +506,7 @@ impl Partida {
             }
         }
         {
-            return Err("Se esperaba una respuesta al canto".to_string());
+            return Err(ErrorPartida::RespuestaDeCantoPendiente);
         }
 
 
@@ -485,11 +520,11 @@ impl Partida {
 
             AccionPartida::JugarCarta {indice_jugador,carta} => {
                 if self.canto.as_ref().is_some_and(|c|c.get_estado() != EstadoDelCanto::CantoAceptado) {
-                    return Err("No se pueden jugar cartas mientras hay un canto pendiente".to_string());
+                    return Err(ErrorPartida::RespuestaDeCantoPendiente);
                 }
 
                 if !self.es_mi_turno(indice_jugador) {
-                    return Err("No es el turno de este jugador".to_string());
+                    return Err(ErrorPartida::TurnoIncorrecto);
                 }
                 let baza_completa = self.jugar_carta(indice_jugador, carta)?;
 
@@ -528,11 +563,11 @@ impl Partida {
 
                 // No se permite cantar si la partida no está desarrollándose.
                 if self.estado != EstadoPartida::EnJuego {
-                    return Err("No se puede cantar en este estado".to_string());
+                    return Err(ErrorPartida::CantoNoPermitido);
                 }
 
                 if !self.es_mi_turno(indice_jugador) {
-                    return Err("No es el turno de este jugador".to_string());
+                    return Err(ErrorPartida::TurnoIncorrecto);
                 }
                 // Si todavía no existe un canto en la ronda, se crea uno nuevo.
                 //
@@ -540,8 +575,8 @@ impl Partida {
                 // el tipo de canto, su estado inicial y el valor de la apuesta.
                 if self.canto.is_none(){
                     if tipocanto != TipoCanto::Truco {
-                        return Err("El primer canto debe ser Truco".to_string());
-                        }
+                        return Err(ErrorPartida::PrimerCantoDebeSerTruco);
+                    }
 
                     self.canto=Some(Canto::new(indice_jugador));
 
@@ -564,7 +599,7 @@ impl Partida {
                     // se considera que la elevación no pudo realizarse.
                     match canto.elevar_canto(&indice_jugador,&tipocanto){
                         Ok(RespuestaCanto::SeCanto)=>{},
-                        _ => return Err("No se puede elevar el canto".to_string()),
+                        _ => return Err(ErrorPartida::NoSePuedeElevarCanto),
                     }
                 }
 
@@ -596,7 +631,7 @@ impl Partida {
 
                 // Solo se puede responder si existe un canto pendiente.
                 if self.estado != EstadoPartida::EsperandoRespuesta {
-                    return Err("No hay ningún canto pendiente de respuesta".to_string());
+                    return Err(ErrorPartida::NoHayCantoPendiente);
                 }
 
 
@@ -613,13 +648,10 @@ impl Partida {
 
                         // Canto procesa la respuesta y devuelve un resultado.
                         // Si se produce un error, Partida detiene la operación.
-                        match canto.actualizar_respuesta(&indice_jugador, &respuesta) {
-                            Ok(resultado) => resultado,
-                            Err(error) => return Err("error".to_string()),
-                        }
+                        canto.actualizar_respuesta(&indice_jugador, &respuesta)?
                     }
 
-                    None => return Err("Nadie cantó aún".to_string()),
+                    None => return Err(ErrorPartida::NoHayCantoPendiente),
                 };
 
 
@@ -752,7 +784,7 @@ use super::*;
         let resultado = p.iniciar();
 
         assert_eq!(p.estado, EstadoPartida::EnJuego);
-        assert_eq!(resultado, Err("La partida ya ha sido iniciada".to_string()));
+        assert_eq!(resultado, Err(ErrorPartida::PartidaYaIniciada));
     }
 
     #[test]
@@ -815,7 +847,7 @@ use super::*;
         let mut p = crear_partida();
 
         let carta = Carta::new(Palo::Espada, 1);
-        assert_eq!(p.jugar_carta(JugadorId::Jugador1, carta), Err("La partida no está en juego".to_string()));
+        assert_eq!(p.jugar_carta(JugadorId::Jugador1, carta), Err(ErrorPartida::PartidaNoIniciada));
     }
 
     #[test]
@@ -824,7 +856,7 @@ use super::*;
         p.iniciar().unwrap();
 
         let carta = Carta::new(Palo::Espada, 1);
-        assert_eq!(p.jugar_carta(JugadorId::Jugador2, carta), Err("No es el turno de este jugador".to_string()));
+        assert_eq!(p.jugar_carta(JugadorId::Jugador2, carta), Err(ErrorPartida::TurnoIncorrecto));
     }
 
     #[test]
@@ -835,7 +867,7 @@ use super::*;
         let carta = Carta::new(Palo::Espada, 1);
         p.bazas[0][0] = Some(carta.clone());
 
-        assert_eq!(p.jugar_carta(JugadorId::Jugador1, carta), Err("El jugador ya jugó su carta".to_string()));
+        assert_eq!(p.jugar_carta(JugadorId::Jugador1, carta), Err(ErrorPartida::CartaYaJugada));
     }
 
     #[test]
@@ -869,7 +901,7 @@ use super::*;
     fn determinar_ganador_baza_con_baza_sin_cartas_retorna_error() {
         let mut p = crear_partida();
 
-        assert_eq!(p.determinar_ganador_baza(), Err("La baza no está completa".to_string()));
+        assert_eq!(p.determinar_ganador_baza(), Err(ErrorPartida::BazaNoCompleta));
     }
 
     #[test]
@@ -879,7 +911,7 @@ use super::*;
 
         p.bazas[0][0] = Some(carta);
 
-        assert_eq!(p.determinar_ganador_baza(), Err("La baza no está completa".to_string()));
+        assert_eq!(p.determinar_ganador_baza(), Err(ErrorPartida::BazaNoCompleta));
     }
 
     #[test]
@@ -1045,7 +1077,7 @@ use super::*;
     fn avanzar_baza_cuando_la_baza_actual_no_ha_sido_resuelta_retorna_error() {
         let mut p = crear_partida();
 
-        assert_eq!(p.avanzar_baza(), Err("Aún no se ha resuelto la baza actual".to_string()));
+        assert_eq!(p.avanzar_baza(), Err(ErrorPartida::BazaNoResuelta));
     }
 
     #[test]
@@ -1075,7 +1107,7 @@ use super::*;
         p.resultados_baza[2] = Some(ResultadoBaza::Parda);
         p.baza_actual = BazaActual::Tercera;
 
-        assert_eq!(p.avanzar_baza(), Err("No hay mas bazas disponibles".to_string()));
+        assert_eq!(p.avanzar_baza(), Err(ErrorPartida::NoHayMasBazasDisponibles));
     }
 
     #[test]
@@ -1352,15 +1384,15 @@ use super::*;
     //TEST DE CANTOS
     // ---- Helpers para los tests de cantos ----
 
-    fn cantar(p: &mut Partida, jugador: JugadorId, tipocanto: TipoCanto) -> Result<ResultadoAccion, String> {
+    fn cantar(p: &mut Partida, jugador: JugadorId, tipocanto: TipoCanto) -> Result<ResultadoAccion, ErrorPartida> {
         p.ejecutar(AccionPartida::Cantar { indice_jugador: jugador, tipocanto })
     }
 
-    fn responder(p: &mut Partida, jugador: JugadorId, respuesta: RespuestaJugador) -> Result<ResultadoAccion, String> {
+    fn responder(p: &mut Partida, jugador: JugadorId, respuesta: RespuestaJugador) -> Result<ResultadoAccion, ErrorPartida> {
         p.ejecutar(AccionPartida::Responder { indice_jugador: jugador, respuesta })
     }
 
-    fn jugar(p: &mut Partida, jugador: JugadorId, carta: Carta) -> Result<ResultadoAccion, String> {
+    fn jugar(p: &mut Partida, jugador: JugadorId, carta: Carta) -> Result<ResultadoAccion, ErrorPartida> {
         p.ejecutar(AccionPartida::JugarCarta { indice_jugador: jugador, carta })
     }
 
@@ -1438,7 +1470,7 @@ use super::*;
 
         let error = cantar(&mut p, JugadorId::Jugador2, TipoCanto::Retruco).unwrap_err();
 
-        assert_eq!(error, "Se esperaba una respuesta al canto");
+        assert_eq!(error, ErrorPartida::RespuestaDeCantoPendiente);
         assert_eq!(p.estado, EstadoPartida::EsperandoRespuesta);
     }
 
@@ -1450,7 +1482,7 @@ use super::*;
 
         let error = jugar(&mut p, JugadorId::Jugador2, Carta::new(Palo::Espada, 7)).unwrap_err();
 
-        assert_eq!(error, "Se esperaba una respuesta al canto");
+        assert_eq!(error, ErrorPartida::RespuestaDeCantoPendiente);
         assert!(p.bazas[0].iter().all(|c| c.is_none()));
     }
 
@@ -1462,7 +1494,7 @@ use super::*;
 
         let error = p.ejecutar(AccionPartida::Iniciar).unwrap_err();
 
-        assert_eq!(error, "Se esperaba una respuesta al canto");
+        assert_eq!(error, ErrorPartida::RespuestaDeCantoPendiente);
     }
 
     #[test]
@@ -1471,7 +1503,7 @@ use super::*;
 
         let error = responder(&mut p, JugadorId::Jugador2, RespuestaJugador::Quiero).unwrap_err();
 
-        assert_eq!(error, "No hay ningún canto pendiente de respuesta");
+        assert_eq!(error, ErrorPartida::NoHayCantoPendiente);
     }
 
     #[test]
@@ -1481,7 +1513,7 @@ use super::*;
 
         let error = responder(&mut p, JugadorId::Jugador2, RespuestaJugador::Quiero).unwrap_err();
 
-        assert_eq!(error, "No hay ningún canto pendiente de respuesta");
+        assert_eq!(error, ErrorPartida::NoHayCantoPendiente);
     }
 
     #[test]
@@ -1504,7 +1536,7 @@ use super::*;
 
         let error = responder(&mut p, JugadorId::Jugador1, RespuestaJugador::Quiero).unwrap_err();
 
-        assert_eq!(error, "No hay ningún canto pendiente de respuesta");
+        assert_eq!(error, ErrorPartida::NoHayCantoPendiente);
     }
 
     #[test]

@@ -81,7 +81,7 @@ use crate::modelos::partida::JugadorId;
 
 
 // Errores que pueden producirse durante las operaciones de un canto.
-#[derive(PartialEq)]
+#[derive(PartialEq, Debug)]
 pub enum ErrorCanto{
     ErrorCantoMaximoAlcanzado,
     ErrorEstadoNoCorrespondiente,
